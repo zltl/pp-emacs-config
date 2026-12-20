@@ -3,12 +3,15 @@
 
 ;;; Code:
 
-;; Org
+;; Org (built-in since Emacs 29+ ships modern Org; avoids cloning upstream repo)
 ;; `org' is the base for notes, outlines, export, and literate workflows;
 ;; these settings bias it toward readable structure and better LaTeX previews.
 (use-package org
+  :ensure nil
   :hook (org-mode . org-indent-mode)
   :custom
+  (org-directory ltl/org-directory)
+  (org-agenda-files ltl/org-agenda-files)
   ;; Larger preview scale keeps inline LaTeX readable at typical UI font sizes.
   (org-format-latex-options
    '(:foreground default
@@ -54,12 +57,6 @@ buffer's text scale."
 ;; note or LaTeX document feels visually consistent.
 (add-hook 'text-scale-mode-hook #'ltl/text-scale-adjust-latex-previews)
 
-
-;; `org-contrib' keeps access to extra historical Org extensions without
-;; forcing them into startup unless specifically used.
-(use-package org-contrib
-  :after org
-  :defer t)
 
 ;; `engrave-faces' improves syntax-highlighted code export from Org.
 (use-package engrave-faces

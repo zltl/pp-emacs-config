@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 ;;
-;; This module configures the Elpaca package manager (v0.11).
+;; This module configures the Elpaca package manager (v0.12).
 ;; Elpaca is a modern, async package manager for Emacs that:
 ;; - Supports multiple package sources (MELPA, GNU ELPA, GitHub, etc.)
 ;; - Provides fast parallel package installation
@@ -27,6 +27,11 @@
 (defvar elpaca-directory (expand-file-name "elpaca/" user-emacs-directory))
 (defvar elpaca-builds-directory (expand-file-name "builds/" elpaca-directory))
 (defvar elpaca-sources-directory (expand-file-name "sources/" elpaca-directory))
+;; Pin package revisions via a tracked lockfile when present (`make lock`
+;; refreshes it after `M-x elpaca-update-all`).
+(defvar ltl/elpaca-lock-file (expand-file-name "elpaca-lock.el" user-emacs-directory))
+(when (file-exists-p ltl/elpaca-lock-file)
+  (setq elpaca-lock-file ltl/elpaca-lock-file))
 (defvar elpaca-order '(elpaca :repo "https://github.com/progfolio/elpaca.git"
                               :ref nil :depth 1 :inherit ignore
                               :files (:defaults "elpaca-test.el" (:exclude "extensions"))

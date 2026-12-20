@@ -2,22 +2,23 @@
 
 ;;; Commentary:
 ;;
-;; This module configures search and navigation tools:
-;; - ag: The Silver Searcher for fast code search
-;; - consult-line: In-buffer search (replaces swiper, part of Vertico ecosystem)
+;; Search uses `consult-ripgrep' (`M-s r') and `consult-line' (`C-s')
+;; configured in `init-complete.el', standardized on ripgrep (`rg').
+;; `wgrep' makes exported grep/ripgrep buffers editable in place:
+;;   M-s r -> C-. E (embark-export) -> C-c C-p (wgrep) -> edit -> C-c C-c.
 ;;
 ;;; Code:
 
-;; `ag' keeps a direct entry point to The Silver Searcher for projects
-;; where that tool is already installed and preferred.
-(use-package ag
+;; `wgrep' turns grep-mode buffers (including `embark-export' from
+;; `consult-ripgrep') into live multi-file refactoring buffers.
+(use-package wgrep
   :defer t
-  :commands ag)
-
-;; `C-s' is bound directly in the Consult declaration in
-;; `init-complete.el'. Keeping the binding there installs its autoload
-;; immediately; a `with-eval-after-load' here would leave C-s on isearch
-;; until some other command happened to load Consult first.
-
+  :commands wgrep-change-to-wgrep-mode
+  :bind (:map grep-mode-map
+              ("C-c C-p" . wgrep-change-to-wgrep-mode))
+  :custom
+  ;; Save modified file buffers automatically on `C-c C-c' (`wgrep-finish-edit').
+  (wgrep-auto-save-buffer t))
 
 (provide 'init-search)
+;;; init-search.el ends here

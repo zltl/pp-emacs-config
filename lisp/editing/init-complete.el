@@ -167,10 +167,12 @@
 ;;; Vertico Prescient
 ;;; ============================================================================
 
-;; Reuse Prescient's ranking for Vertico so minibuffer completion learns
-;; from history the same way Corfu-style completion does.
+;; Reuse Prescient's frecency ranking in Vertico while leaving filtering
+;; to `orderless' so space-separated fuzzy queries still work.
 (use-package vertico-prescient
   :defer t
+  :custom
+  (vertico-prescient-enable-filtering nil)
   :init
   (with-eval-after-load 'vertico
     ;; Only activate once both Vertico and the Prescient bridge are present.
@@ -205,6 +207,7 @@
   ;; Use Orderless almost everywhere, but keep file completion friendlier
   ;; with partial completion for path segments like ~/s/d/file.
   (completion-styles '(orderless partial-completion basic))
+  (completion-category-defaults nil)
   (completion-category-overrides '((file (styles basic partial-completion)))))
 
 ;; Consult
@@ -290,9 +293,6 @@
   ;; especially when exact capitalization is easy to forget.
   (read-buffer-completion-ignore-case t)
   (read-file-name-completion-ignore-case t)
-  ;; Keep default styles simple here; Orderless is configured above and
-  ;; other packages may override categories when needed.
-  (completion-styles '(basic substring partial-completion flex))
   :init
   (add-hook 'elpaca-after-init-hook
             (lambda ()

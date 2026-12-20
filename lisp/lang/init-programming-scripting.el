@@ -33,7 +33,7 @@
 ;; `pet' detects project-specific Python tooling and environments, which
 ;; helps formatters/linters/LSP align with the active virtualenv/poetry/uv setup.
 (use-package pet
-  :hook ((python-base-mode python-ts-mode) . pet-mode))
+  :hook (python-base-mode . pet-mode))
 
 ;;; Lua
 

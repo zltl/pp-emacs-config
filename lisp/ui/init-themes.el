@@ -43,11 +43,11 @@
 (menu-bar-mode -1)
 
 ;; Themes
-;; Great looking theme
-;; `spacemacs-theme' is the primary visual baseline; loading it here means
-;; all later UI packages inherit a consistent palette.
+;; `spacemacs-theme' provides the default `spacemacs-dark' / `spacemacs-light'
+;; palette; the active theme is controlled by `ltl/theme' in `init-custom-vars'.
 (use-package spacemacs-theme
-  :config (load-theme 'spacemacs-dark t))
+  :config
+  (load-theme (or (and (boundp 'ltl/theme) ltl/theme) 'spacemacs-dark) t))
 ;; (use-package modus-themes
 ;;   :config (load-theme 'modus-vivendi))
 ;; (use-package doom-themes
@@ -68,36 +68,13 @@
 ;; easy to hit.
 (global-set-key (kbd "C-z") nil)
 
-;; Mac has an anoying bug when visibly warning you about errors. I hate it.
-;; And while we're at it, let's ask emacs to ignore the audible warning too.
-;; Disabling both visible and audible bells makes errors less disruptive,
-;; especially during repetitive navigation or completion mistakes.
+;; Disable both visible and audible bells so errors do not disrupt editing.
 (setq visible-bell nil)
 (setq ring-bell-function 'ignore)
 
-;; Beep beep, your ass
-;; Decades ago, there was a meme of Wile E. Coyote, having finally
-;; caught Road Runner, saying “Beep beep your ass.” This comes from
-;; approximately the same era as the last time anyone wanted a system
-;; bell.
-;; `mode-line-bell' keeps error feedback visible but subtle by flashing
-;; the mode line instead of ringing the system bell.
-(use-package mode-line-bell
-  :hook (on-first-input . mode-line-bell-mode))
-;; `nyan-mode' is mostly aesthetic; it adds a playful progress indicator
-;; to the mode line without affecting editing behavior.
-(use-package nyan-mode
-  :config (nyan-mode))
-;; A fancy and fast mode-line inspired by minimalism design.
-;; doom-line not works will in terminal, use spaceline instead
-;; (use-package spaceline
-;;   :config
-;;   (require 'spaceline-config)
-;;   (spaceline-spacemacs-theme))
-
-;; Initialization page
-;; I don’t need a dashboard and I know where the manuals are. I prefer
-;; a quiet startup.
+;; Startup buffers
+;; Keep *scratch* light; optional startup landing screen is handled by
+;; `init-dashboard.el' when `ltl/enable-dashboard' is non-nil.
 (setf inhibit-splash-screen t)
 (setf initial-major-mode 'fundamental-mode)
 (setf initial-scratch-message nil)
@@ -149,18 +126,8 @@
   "Check if font with FONT-NAME is available."
   (if (find-font (font-spec :name font-name)) t nil))
 
-;; `all-the-icons' supplies icon glyphs for UI packages like dashboard or
-;; dired integrations, but only makes sense in graphical Emacs.
-(use-package all-the-icons
-  :if (display-graphic-p)
-  :defer t
-  :config
-  ;; Auto-install the icon font on first use so icon-dependent packages do
-  ;; not silently render blank squares.
-  (unless (ltl/font-installed-p "all-the-icons")
-    (all-the-icons-install-fonts t)))
-;; `nerd-icons' has broader ecosystem support than all-the-icons, so this
-;; config keeps both available for packages that prefer one or the other.
+;; `nerd-icons' is the single icon backend used across doom-modeline,
+;; dashboard, treemacs, and corfu.
 (use-package nerd-icons
   :ensure (nerd-icons :host github
                       :repo "rainstormstudio/nerd-icons.el"
@@ -168,14 +135,6 @@
                       :depth 1
                       :inherit ignore)
   :defer t)
-;; Prefer Nerd Font-backed glyphs where possible because a single patched
-;; font can cover more packages with fewer separate font installs.
-(use-package all-the-icons-nerd-fonts
-  :ensure
-  (all-the-icons-nerd-fonts :host github :repo "mohkale/all-the-icons-nerd-fonts")
-  :after all-the-icons
-  :config
-  (all-the-icons-nerd-fonts-prefer))
 
 ;; Menu
 ;; Dialog boxes are an unemacsian abomination.
@@ -199,7 +158,7 @@
   (doom-modeline-buffer-encoding 'nondefault)
   (doom-modeline-unicode-fallback t)
   (doom-modeline-enable-word-count nil)
-  :hook (after-init . doom-modeline-mode)
+  :hook (elpaca-after-init . doom-modeline-mode)
   :config
   ;; HACK: Add some padding to the right
   (doom-modeline-def-modeline 'main

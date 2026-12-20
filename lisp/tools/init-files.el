@@ -66,7 +66,7 @@
 (use-package recentf
   :ensure nil
   :after no-littering
-  :hook (on-first-file-hook . recentf-mode)
+  :hook (on-first-file . recentf-mode)
   :config
   ;; Exclude generated state directories so the recent file list stays
   ;; focused on real work instead of package/cache artifacts.

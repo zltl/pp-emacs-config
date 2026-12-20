@@ -6,8 +6,9 @@
 ;; multiple concurrent sessions:
 ;; - qodercli
 ;; - cursor-agent (`agent` / `cursor-agent`)
-;; - claude-code (`claude`), with a one-shot dangerous/skip-permissions launch
+;; - claude-code (`claude`), with skip-permissions (`C-c c !`) and continue (`C-c c C`)
 ;; - codex (`codex`), listed even when the CLI is not installed yet
+;; - agy (`agy`), Antigravity CLI with skip-permissions, continue/resume, and titles
 ;;
 ;; Use `C-c c l' to list sessions and select one; `C-c c n' starts another
 ;; session in the agent pane (existing sessions stay alive).
@@ -31,6 +32,19 @@
 (declare-function vterm "vterm")
 (declare-function vterm-send-string "vterm")
 (declare-function vterm-copy-mode "vterm")
+(declare-function project-root "project")
+(declare-function magit-diff-working-tree "magit-diff")
+(declare-function flycheck-error-line "flycheck")
+(declare-function flycheck-error-message "flycheck")
+(declare-function flycheck-overlay-errors-in "flycheck")
+(declare-function flymake-diagnostic-beg "flymake")
+(declare-function flymake-diagnostic-text "flymake")
+
+(defvar ltl/agent-backends)
+(defvar ltl/agent--session-id)
+(defvar vterm-shell)
+(defvar vterm-kill-buffer-on-exit)
+(defvar vterm-buffer-name)
 
 (defgroup ltl-agent nil
   "Vterm-backed AI agent CLI integration."
@@ -45,7 +59,8 @@ Nil means auto-pick the first installed backend from `ltl/agent-backends'.
                  (const qodercli)
                  (const cursor-agent)
                  (const claude-code)
-                 (const codex))
+                 (const codex)
+                 (const agy))
   :group 'ltl-agent)
 
 (defun ltl/agent--state-file ()
@@ -77,23 +92,38 @@ Nil means auto-pick the first installed backend from `ltl/agent-backends'.
   '((qodercli
      :command "qodercli"
      :args nil
-     :file-ref "@%s ")
+     :file-ref "@%s "
+     :line-ref "@%s:L%d-L%d ")
     (cursor-agent
      :command "agent"
      :fallback-command "cursor-agent"
      :args nil
-     :file-ref "@%s ")
+     :file-ref "@%s "
+     :line-ref "@%s:L%d-L%d ")
     (claude-code
      :command "claude"
      :args nil
-     :file-ref "@%s ")
+     :file-ref "@%s "
+     :line-ref "@%s:L%d-L%d "
+     :skip-permissions-args ("--dangerously-skip-permissions")
+     :continue-args ("--continue"))
     (codex
      :command "codex"
      :args nil
-     :file-ref "@%s "))
+     :file-ref "@%s "
+     :line-ref "@%s:L%d-L%d "
+     :skip-permissions-args ("--full-auto"))
+    (agy
+     :command "agy"
+     :args nil
+     :file-ref "@%s "
+     :line-ref "@%s:L%d-L%d "
+     :skip-permissions-args ("--dangerously-skip-permissions")
+     :continue-args ("--continue")))
   "Backend definitions for `ltl/agent-backend'.
 Each entry is (SYMBOL . PLIST) with keys:
-:command, optional :fallback-command, :args, :file-ref."
+:command, optional :fallback-command, :args, :file-ref, :line-ref,
+:skip-permissions-args, and :continue-args."
   :type '(alist :key-type symbol :value-type plist)
   :group 'ltl-agent)
 
@@ -264,10 +294,29 @@ nothing usable is installed."
                  "none")
              (mapconcat #'identity lines "\n"))))
 
-(defun ltl/agent--file-ref (file &optional backend)
-  "Format FILE reference for BACKEND."
+(defun ltl/agent--display-path (file &optional session)
+  "Return FILE relative to SESSION's root when inside it, else absolute."
+  (let* ((full (expand-file-name file))
+         (root (and session (plist-get session :root))))
+    (if (and root
+             (file-directory-p root)
+             (file-in-directory-p full root))
+        (file-relative-name full root)
+      full)))
+
+(defun ltl/agent--file-ref (file &optional backend session)
+  "Format FILE reference for BACKEND, relative to SESSION root when inside."
   (format (or (plist-get (ltl/agent--backend-plist backend) :file-ref) "@%s ")
-          (expand-file-name file)))
+          (ltl/agent--display-path file session)))
+
+(defun ltl/agent--region-ref (file start-line end-line &optional backend session)
+  "Format FILE and START-LINE..END-LINE reference for BACKEND."
+  (let ((path (ltl/agent--display-path file session)))
+    (if (= start-line end-line)
+        (format "@%s:L%d " path start-line)
+      (format (or (plist-get (ltl/agent--backend-plist backend) :line-ref)
+                  "@%s:L%d-L%d ")
+              path start-line end-line))))
 
 (defun ltl/agent--project-root (&optional directory)
   "Return working directory for new agent sessions.
@@ -434,12 +483,105 @@ If LOCK is non-nil, later agent titles will not overwrite it."
       (ltl/agent--sync-buffer-name session)
       summary)))
 
+(defun ltl/agent--parse-agy-conversations (text)
+  "Parse `agy conversations list --sort age --limit 0' output TEXT.
+Returns plists (:id :modified :status :title) ordered newest-first."
+  (let (items)
+    (dolist (line (split-string (or text "") "\n" t))
+      (when (string-match
+             "^\\([0-9a-f]\\{8\\}-[0-9a-f-]+\\)[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]+\\([0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\} [0-9]\\{2\\}:[0-9]\\{2\\}\\)[ \t]+\\([^ \t]+\\)[ \t]+\\(.+\\)$"
+             line)
+        (push (list :id (match-string 1 line)
+                    :modified (match-string 2 line)
+                    :status (match-string 3 line)
+                    :title (string-trim (match-string 4 line)))
+              items)))
+    items))
+
+(defun ltl/agent--agy-conversations-sync ()
+  "Return parsed `agy` conversations newest-first (for interactive picker)."
+  (let ((exe (ltl/agent--executable 'agy)))
+    (unless exe
+      (user-error "agy is not installed"))
+    (with-temp-buffer
+      (when (zerop (call-process exe nil t nil
+                                 "conversations" "list"
+                                 "--sort" "age" "--limit" "0"))
+        (ltl/agent--parse-agy-conversations (buffer-string))))))
+
+(defun ltl/agent--refresh-agy-title-async (session)
+  "Asynchronously poll `agy conversations list' to infer SESSION's title."
+  (when-let* ((exe (ltl/agent--executable 'agy))
+              ((not (plist-get session :agy-title-polling)))
+              ((not (plist-get session :summary-locked))))
+    (plist-put session :agy-title-polling t)
+    (let ((out-buf (generate-new-buffer " *ltl-agy-titles*")))
+      (make-process
+       :name "ltl-agy-conversations"
+       :buffer out-buf
+       :command (list exe "conversations" "list" "--sort" "age" "--limit" "0")
+       :noquery t
+       :sentinel
+       (lambda (_proc event)
+         (unwind-protect
+             (when (and (string-prefix-p "finished" event)
+                        (memq session ltl/agent--sessions)
+                        (buffer-live-p (plist-get session :buffer))
+                        (not (plist-get session :summary-locked))
+                        (buffer-live-p out-buf))
+               (let* ((items (ltl/agent--parse-agy-conversations
+                              (with-current-buffer out-buf (buffer-string))))
+                      (since (format-time-string
+                              "%Y-%m-%d %H:%M"
+                              (or (plist-get session :created) (current-time))))
+                      (claimed (delq nil
+                                     (mapcar (lambda (s)
+                                               (unless (eq s session)
+                                                 (plist-get s :agy-conversation-id)))
+                                             ltl/agent--sessions)))
+                      (match (cl-find-if
+                              (lambda (item)
+                                (let ((title (plist-get item :title))
+                                      (cid (plist-get item :id)))
+                                  (and (not (member cid claimed))
+                                       (string= (plist-get item :status) "active")
+                                       (not (string< (plist-get item :modified) since))
+                                       (not (member (downcase title)
+                                                    '("(untitled)" "untitled" ""))))))
+                              items)))
+                 (when match
+                   (plist-put session :agy-conversation-id (plist-get match :id))
+                   (ltl/agent--set-summary session (plist-get match :title)))))
+           (plist-put session :agy-title-polling nil)
+           (when (buffer-live-p out-buf)
+             (kill-buffer out-buf))))))))
+
+(defun ltl/agent--on-vterm-title (title)
+  "Sync terminal OSC TITLE into the current agent session summary."
+  (when (and (boundp 'ltl/agent--session-id) ltl/agent--session-id)
+    (when-let* ((session (cl-find-if
+                          (lambda (s)
+                            (eq (plist-get s :id) ltl/agent--session-id))
+                          ltl/agent--sessions))
+                (raw (replace-regexp-in-string
+                      "^[[:space:][:punct:]\u2500-\u28ff✳•·◦]+" "" (or title "")))
+                (clean (ltl/agent--sanitize-summary raw)))
+      (unless (member (downcase clean)
+                      '("agy" "antigravity" "claude" "claude code" "codex"
+                        "qodercli" "agent" "cursor-agent" "untitled" "(untitled)"))
+        (ltl/agent--set-summary session clean)))))
+
+(with-eval-after-load 'vterm
+  (advice-add 'vterm--set-title :after #'ltl/agent--on-vterm-title))
+
 (defun ltl/agent--refresh-session-summary (session)
   "Read the agent's own task summary for SESSION unless the user set one."
   (unless (plist-get session :summary-locked)
-    (when-let* ((title (ltl/agent--agent-title session)))
-      (unless (equal title (plist-get session :summary))
-        (ltl/agent--set-summary session title)))))
+    (if (eq (plist-get session :backend) 'agy)
+        (ltl/agent--refresh-agy-title-async session)
+      (when-let* ((title (ltl/agent--agent-title session)))
+        (unless (equal title (plist-get session :summary))
+          (ltl/agent--set-summary session title))))))
 
 (defun ltl/agent--schedule-summary-refresh (session)
   "Poll SESSION for the `aiTitle' the agent writes after the first turn."
@@ -481,13 +623,17 @@ If LOCK is non-nil, later agent titles will not overwrite it."
   (let* ((backend (ltl/agent--resolved-backend backend))
          (plist (alist-get backend ltl/agent-backends))
          (exe (ltl/agent--executable backend))
+         (skip-args (plist-get plist :skip-permissions-args))
          (args (append (plist-get plist :args) extra-args)))
     (unless exe
       (user-error "Agent executable not found for backend %s" backend))
-    (when (and (eq backend 'claude-code)
-               (or skip ltl/agent-claude-skip-permissions)
-               (not (member "--dangerously-skip-permissions" args)))
-      (setq args (append args '("--dangerously-skip-permissions"))))
+    (when (and skip-args
+               (or skip
+                   (and (eq backend 'claude-code)
+                        ltl/agent-claude-skip-permissions)))
+      (dolist (arg skip-args)
+        (unless (member arg args)
+          (setq args (append args (list arg))))))
     (mapconcat #'shell-quote-argument (cons exe args) " ")))
 
 (defun ltl/agent--pane-width ()
@@ -544,11 +690,69 @@ Reuses an existing agent side window instead of splitting again."
   (setq ltl/agent--current session)
   session)
 
+(defun ltl/agent--cancel-ready-timers (session)
+  "Cancel readiness timers associated with SESSION."
+  (dolist (key '(:ready-timer :ready-fallback-timer))
+    (when-let* ((tm (plist-get session key)))
+      (cancel-timer tm)
+      (plist-put session key nil))))
+
+(defun ltl/agent--mark-session-ready (session)
+  "Mark SESSION ready for terminal input and flush any queued sends."
+  (ltl/agent--cancel-ready-timers session)
+  (when-let* ((buf (plist-get session :buffer))
+              ((buffer-live-p buf)))
+    (with-current-buffer buf
+      (remove-hook 'after-change-functions #'ltl/agent--on-vterm-output t)))
+  (plist-put session :ready t)
+  (let ((pending (plist-get session :pending-sends)))
+    (plist-put session :pending-sends nil)
+    (when (and pending (ltl/agent--session-alive-p session))
+      (dolist (text pending)
+        (ltl/agent--send-to-terminal text session)))))
+
+(defun ltl/agent--on-vterm-output (&rest _)
+  "Detect when a newly launched agent TUI settles its startup output."
+  (when (and (boundp 'ltl/agent--session-id) ltl/agent--session-id)
+    (when-let* ((session (cl-find-if
+                          (lambda (s)
+                            (eq (plist-get s :id) ltl/agent--session-id))
+                          ltl/agent--sessions))
+                ((not (plist-get session :ready)))
+                ((> (buffer-size) 40)))
+      (when-let* ((tm (plist-get session :ready-timer)))
+        (cancel-timer tm))
+      (plist-put session :ready-timer
+                 (run-at-time 0.4 nil #'ltl/agent--mark-session-ready session)))))
+
+(defun ltl/agent--arm-session-readiness (session)
+  "Watch SESSION's vterm output and flush queued sends once the TUI is ready."
+  (when-let* ((buf (plist-get session :buffer))
+              ((buffer-live-p buf)))
+    (with-current-buffer buf
+      (add-hook 'after-change-functions #'ltl/agent--on-vterm-output nil t)))
+  (plist-put session :ready-fallback-timer
+             (run-at-time 4.0 nil #'ltl/agent--mark-session-ready session)))
+
+(defun ltl/agent--queue-send (text &optional session)
+  "Send TEXT to SESSION immediately if ready, else queue until startup finishes."
+  (ltl/agent--prune-sessions)
+  (let ((session (or session ltl/agent--current
+                     (cl-find-if #'ltl/agent--session-alive-p
+                                 ltl/agent--sessions))))
+    (unless session
+      (user-error "No live agent session"))
+    (if (plist-get session :ready)
+        (ltl/agent--send-to-terminal text session)
+      (plist-put session :pending-sends
+                 (append (plist-get session :pending-sends) (list text))))))
+
 (defun ltl/agent--on-buffer-kill ()
   "Remove killed agent buffers from the session list."
   (when-let* ((buf (current-buffer))
               (session (cl-find-if (lambda (s) (eq (plist-get s :buffer) buf))
                                    ltl/agent--sessions)))
+    (ltl/agent--cancel-ready-timers session)
     (setq ltl/agent--sessions (delq session ltl/agent--sessions))
     (when (eq ltl/agent--current session)
       (setq ltl/agent--current (car ltl/agent--sessions)))))
@@ -630,6 +834,10 @@ The new session is shown in the existing agent pane when possible."
                                   :skip-permissions skip
                                   :cli-session-id cli-id
                                   :created (current-time)
+                                  :ready nil
+                                  :pending-sends nil
+                                  :ready-timer nil
+                                  :ready-fallback-timer nil
                                   :summary nil
                                   :summary-locked nil)))
               (with-current-buffer buf
@@ -639,6 +847,7 @@ The new session is shown in the existing agent pane when possible."
                 (ltl/agent--prepare-vterm-buffer)
                 (add-hook 'kill-buffer-hook #'ltl/agent--on-buffer-kill nil t))
               (ltl/agent--register-session session)
+              (ltl/agent--arm-session-readiness session)
               (ltl/agent--display-session session)
               (ltl/agent--schedule-summary-refresh session)
               (when (window-live-p source-win)
@@ -725,7 +934,9 @@ With a prefix argument, start a new session like `ltl/agent-new'."
     (let* ((backend (ltl/agent--resolved-backend))
            (session (ltl/agent--find-session backend)))
       (if session
-          (ltl/agent--display-session session t)
+          (progn
+            (ltl/agent--display-session session t)
+            session)
         (ltl/agent-new)))))
 
 ;;;###autoload
@@ -771,17 +982,62 @@ buffer name follow this value."
     (message "Agent session: %s" (plist-get session :summary))))
 
 ;;;###autoload
-(defun ltl/agent-claude-dangerous ()
-  "Start a new Claude Code session with --dangerously-skip-permissions."
+(defun ltl/agent-dangerous ()
+  "Start a new session for the default backend with skip-permissions flags.
+Uses `:skip-permissions-args' from `ltl/agent-backends' (e.g.
+`--dangerously-skip-permissions' for `claude-code' and `agy', or
+`--full-auto' for `codex')."
   (interactive)
-  (unless (ltl/agent--executable 'claude-code)
-    (user-error
-     "claude is not installed (installed: %s)"
-     (ltl/agent--describe-installs)))
-  (setq ltl/agent--next-skip-permissions t
-        ltl/agent--next-extra-args nil)
-  (message "Starting Claude Code with --dangerously-skip-permissions")
-  (ltl/agent--start-session 'claude-code t nil))
+  (let* ((backend (ltl/agent--resolved-backend))
+         (plist (alist-get backend ltl/agent-backends))
+         (flags (plist-get plist :skip-permissions-args)))
+    (unless flags
+      (user-error "%s does not define :skip-permissions-args" backend))
+    (setq ltl/agent--next-skip-permissions t
+          ltl/agent--next-extra-args nil)
+    (message "Starting %s with %s" backend (string-join flags " "))
+    (ltl/agent--start-session backend t t)))
+
+;;;###autoload
+(defalias 'ltl/agent-claude-dangerous #'ltl/agent-dangerous)
+
+;;;###autoload
+(defun ltl/agent-continue (&optional pick)
+  "Continue the most recent conversation for the default backend.
+With prefix argument PICK on `agy', choose a saved conversation from
+`agy conversations list' to resume."
+  (interactive "P")
+  (let* ((backend (ltl/agent--resolved-backend))
+         (plist (alist-get backend ltl/agent-backends))
+         (continue-args (plist-get plist :continue-args)))
+    (cond
+     ((and pick (eq backend 'agy))
+      (let* ((convs (ltl/agent--agy-conversations-sync))
+             (_ (unless convs (user-error "No saved agy conversations")))
+             (choices (mapcar (lambda (c)
+                                (cons (format "%s  (%s)  [%s]"
+                                              (plist-get c :title)
+                                              (plist-get c :modified)
+                                              (substring (plist-get c :id) 0 8))
+                                      c))
+                              convs))
+             (choice (completing-read "Resume agy conversation: "
+                                      (mapcar #'car choices) nil t))
+             (conv (cdr (assoc choice choices)))
+             (cid (plist-get conv :id))
+             (title (plist-get conv :title)))
+        (setq ltl/agent--next-extra-args (list "--conversation" cid))
+        (let ((session (ltl/agent--start-session 'agy nil t)))
+          (plist-put session :agy-conversation-id cid)
+          (unless (member (downcase title) '("(untitled)" "untitled" ""))
+            (ltl/agent--set-summary session title))
+          session)))
+     (continue-args
+      (setq ltl/agent--next-extra-args continue-args)
+      (message "Continuing %s (%s)" backend (string-join continue-args " "))
+      (ltl/agent--start-session backend nil t))
+     (t
+      (user-error "%s does not define :continue-args" backend)))))
 
 (defun ltl/agent--send-to-terminal (text &optional session)
   "Send TEXT to SESSION or the current agent process."
@@ -805,14 +1061,18 @@ buffer name follow this value."
   (interactive)
   (when-let* ((buf ltl/agent--source-buffer)
               (file (buffer-file-name buf)))
-    (ltl/agent--send-to-terminal
-     (ltl/agent--file-ref file (plist-get ltl/agent--current :backend)))))
+    (ltl/agent--queue-send
+     (ltl/agent--file-ref file
+                          (plist-get ltl/agent--current :backend)
+                          ltl/agent--current))))
 
 (defun ltl/agent-send-file (file)
   "Insert a reference to FILE in the agent terminal."
   (interactive "fFile: ")
-  (ltl/agent--send-to-terminal
-   (ltl/agent--file-ref file (plist-get ltl/agent--current :backend))))
+  (ltl/agent--queue-send
+   (ltl/agent--file-ref file
+                        (plist-get ltl/agent--current :backend)
+                        ltl/agent--current)))
 
 ;;;###autoload
 (defun ltl/agent-send-buffer ()
@@ -820,65 +1080,69 @@ buffer name follow this value."
   (interactive)
   (let ((file (buffer-file-name)))
     (when file (save-buffer))
-    (ltl/agent)
-    (when file
-      (run-at-time 0.5 nil
-                   (lambda ()
-                     (ltl/agent--send-to-terminal
-                      (ltl/agent--file-ref
-                       file
-                       (plist-get ltl/agent--current :backend))))))))
+    (let ((session (ltl/agent)))
+      (when file
+        (ltl/agent--queue-send
+         (ltl/agent--file-ref file (plist-get session :backend) session)
+         session))
+      session)))
 
 ;;;###autoload
 (defun ltl/agent-send-region (start end)
-  "Send region from START to END to the agent CLI via a temp file."
+  "Send region from START to END to the agent CLI.
+File-backed buffers send a compact `@path:Lstart-Lend' reference so the
+agent keeps full repository context; non-file buffers fall back to a
+temporary file."
   (interactive "r")
-  (let* ((content (buffer-substring-no-properties start end))
-         (ext (or (file-name-extension (or (buffer-file-name) (buffer-name)) t) ".txt"))
-         (temp-file (make-temp-file "agent-region-" nil ext)))
-    (with-temp-file temp-file
-      (insert content))
-    (ltl/agent)
-    (run-at-time 0.5 nil
-                 (lambda ()
-                   (ltl/agent--send-to-terminal
-                    (ltl/agent--file-ref
-                     temp-file
-                     (plist-get ltl/agent--current :backend)))))))
+  (let* ((file (buffer-file-name))
+         (start-line (line-number-at-pos start))
+         (end-pos (if (and (> end start) (eq (char-before end) ?\n))
+                      (1- end)
+                    end))
+         (end-line (max start-line (line-number-at-pos end-pos)))
+         (temp-file (unless file
+                      (let* ((content (buffer-substring-no-properties start end))
+                             (ext (or (file-name-extension (buffer-name) t) ".txt"))
+                             (tmp (make-temp-file "agent-region-" nil ext)))
+                        (with-temp-file tmp (insert content))
+                        tmp))))
+    (when file (save-buffer))
+    (let ((session (ltl/agent)))
+      (ltl/agent--queue-send
+       (if file
+           (ltl/agent--region-ref file start-line end-line
+                                  (plist-get session :backend) session)
+         (ltl/agent--file-ref temp-file (plist-get session :backend) session))
+       session)
+      session)))
 
 ;;;###autoload
 (defun ltl/agent-explain ()
   "Ask the agent to explain the region or buffer."
   (interactive)
-  (if (use-region-p)
-      (ltl/agent-send-region (region-beginning) (region-end))
-    (ltl/agent-send-buffer))
-  (run-at-time 1.0 nil
-               (lambda ()
-                 (ltl/agent--send-to-terminal ltl/agent-prompt-explain))))
+  (let ((session (if (use-region-p)
+                     (ltl/agent-send-region (region-beginning) (region-end))
+                   (ltl/agent-send-buffer))))
+    (ltl/agent--queue-send ltl/agent-prompt-explain session)))
 
 ;;;###autoload
 (defun ltl/agent-review ()
   "Ask the agent to review the current buffer."
   (interactive)
-  (ltl/agent-send-buffer)
-  (run-at-time 1.0 nil
-               (lambda ()
-                 (ltl/agent--send-to-terminal ltl/agent-prompt-review))))
+  (let ((session (ltl/agent-send-buffer)))
+    (ltl/agent--queue-send ltl/agent-prompt-review session)))
 
 ;;;###autoload
 (defun ltl/agent-fix-error ()
   "Send buffer plus diagnostics to the agent."
   (interactive)
-  (let ((errors (ltl/agent--collect-errors)))
-    (ltl/agent-send-buffer)
-    (run-at-time 1.0 nil
-                 (lambda ()
-                   (if errors
-                       (ltl/agent--send-to-terminal
-                        (format ltl/agent-prompt-fix errors))
-                     (ltl/agent--send-to-terminal
-                      ltl/agent-prompt-fix-general))))))
+  (let* ((errors (ltl/agent--collect-errors))
+         (session (ltl/agent-send-buffer)))
+    (ltl/agent--queue-send
+     (if errors
+         (format ltl/agent-prompt-fix errors)
+       ltl/agent-prompt-fix-general)
+     session)))
 
 (defun ltl/agent--collect-errors ()
   "Collect flycheck/flymake diagnostics from the source buffer."
@@ -906,20 +1170,17 @@ buffer name follow this value."
 (defun ltl/agent-generate-tests ()
   "Ask the agent to generate tests for the current file."
   (interactive)
-  (ltl/agent-send-buffer)
-  (run-at-time 1.0 nil
-               (lambda ()
-                 (ltl/agent--send-to-terminal ltl/agent-prompt-test))))
+  (let ((session (ltl/agent-send-buffer)))
+    (ltl/agent--queue-send ltl/agent-prompt-test session)))
 
 ;;;###autoload
 (defun ltl/agent-refactor (instruction)
   "Ask the agent to refactor with INSTRUCTION."
   (interactive "sRefactor instruction: ")
-  (ltl/agent-send-buffer)
-  (run-at-time 1.0 nil
-               (lambda ()
-                 (ltl/agent--send-to-terminal
-                  (format ltl/agent-prompt-refactor instruction)))))
+  (let ((session (ltl/agent-send-buffer)))
+    (ltl/agent--queue-send
+     (format ltl/agent-prompt-refactor instruction)
+     session)))
 
 ;;;###autoload
 (defun ltl/agent-diff-current-file ()
@@ -931,6 +1192,22 @@ buffer name follow this value."
    ((and (buffer-file-name) (fboundp 'vc-diff))
     (vc-diff nil t))
    (t (user-error "No file or VCS diff command available"))))
+
+;;;###autoload
+(defun ltl/agent-diff-repo ()
+  "Show repository-wide working-tree diff to review agent edits."
+  (interactive)
+  (let ((default-directory (or (and ltl/agent--current
+                                    (plist-get ltl/agent--current :root))
+                               (ltl/agent--project-root))))
+    (cond
+     ((fboundp 'magit-diff-working-tree)
+      (magit-diff-working-tree))
+     ((require 'magit nil t)
+      (magit-diff-working-tree))
+     ((fboundp 'vc-root-diff)
+      (vc-root-diff nil))
+     (t (user-error "No Git/VC diff command available")))))
 
 (defvar ltl/agent--fullscreen-config nil
   "Window configuration saved before entering agent fullscreen.")
@@ -995,6 +1272,7 @@ print a message."
               (buf (plist-get session :buffer)))
     (let ((agent-win (and (buffer-live-p buf)
                           (get-buffer-window buf))))
+      (ltl/agent--cancel-ready-timers session)
       (when (buffer-live-p buf)
         (when-let* ((proc (get-buffer-process buf)))
           (delete-process proc))
@@ -1020,6 +1298,7 @@ print a message."
   (interactive)
   (ltl/agent--prune-sessions)
   (dolist (session (copy-sequence ltl/agent--sessions))
+    (ltl/agent--cancel-ready-timers session)
     (when-let* ((buf (plist-get session :buffer))
                 ((buffer-live-p buf)))
       (when-let* ((proc (get-buffer-process buf)))
@@ -1038,6 +1317,7 @@ print a message."
 (defvar ltl/agent-command-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "c") #'ltl/agent)
+    (define-key map (kbd "C") #'ltl/agent-continue)
     (define-key map (kbd "n") #'ltl/agent-new)
     (define-key map (kbd "l") #'ltl/agent-select)
     (define-key map (kbd "m") #'ltl/agent-rename)
@@ -1045,7 +1325,7 @@ print a message."
     (define-key map (kbd "i") #'ltl/agent-status)
     (define-key map (kbd "V") #'ltl/vterm-setup)
     (define-key map (kbd "w") #'ltl/agent-set-directory)
-    (define-key map (kbd "!") #'ltl/agent-claude-dangerous)
+    (define-key map (kbd "!") #'ltl/agent-dangerous)
     (define-key map (kbd "s") #'ltl/agent-send-buffer)
     (define-key map (kbd "r") #'ltl/agent-send-region)
     (define-key map (kbd "e") #'ltl/agent-explain)
@@ -1054,6 +1334,7 @@ print a message."
     (define-key map (kbd "t") #'ltl/agent-generate-tests)
     (define-key map (kbd "R") #'ltl/agent-refactor)
     (define-key map (kbd "d") #'ltl/agent-diff-current-file)
+    (define-key map (kbd "D") #'ltl/agent-diff-repo)
     (define-key map (kbd "z") #'ltl/agent-fullscreen)
     (define-key map (kbd "k") #'ltl/agent-stop)
     (define-key map (kbd "x") #'ltl/agent-restart)
@@ -1067,6 +1348,7 @@ print a message."
 (with-eval-after-load 'which-key
   (which-key-add-keymap-based-replacements ltl/agent-command-map
     "c" "focus/open"
+    "C" "continue/resume"
     "n" "new session"
     "l" "list/select session"
     "m" "name session"
@@ -1074,7 +1356,7 @@ print a message."
     "i" "installed agents"
     "V" "setup vterm"
     "w" "set workdir"
-    "!" "claude skip-permissions"
+    "!" "skip-permissions"
     "s" "send buffer"
     "r" "send region"
     "e" "explain"
@@ -1083,6 +1365,7 @@ print a message."
     "t" "generate tests"
     "R" "refactor"
     "d" "diff file"
+    "D" "diff repo"
     "z" "fullscreen toggle"
     "k" "stop"
     "x" "restart"

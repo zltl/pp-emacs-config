@@ -10,6 +10,9 @@
 ;;
 ;;; Code:
 
+(declare-function eglot-alternatives "eglot")
+(defvar eldoc-box-offset)
+
 ;; Hideshow - Built-in code folding
 ;; `hideshow' gives low-overhead folding for most programming modes, so
 ;; large functions can be collapsed without relying on LSP or tree-sitter.
@@ -92,12 +95,18 @@ interactively; it is no longer called during startup."
     (dolist (mapping
              ;; (classic-mode ts-mode language)
              '((python-mode python-ts-mode python)
+               (c-mode c-ts-mode c)
+               (c++-mode c++-ts-mode cpp)
                (css-mode css-ts-mode css)
                (typescript-mode typescript-ts-mode typescript)
                (js2-mode js-ts-mode javascript)
                (bash-mode bash-ts-mode bash)
                (conf-toml-mode toml-ts-mode toml)
                (go-mode go-ts-mode go)
+               (rust-mode rust-ts-mode rust)
+               (yaml-mode yaml-ts-mode yaml)
+               (dockerfile-mode dockerfile-ts-mode dockerfile)
+               (cmake-mode cmake-ts-mode cmake)
                (json-mode json-ts-mode json)
                (js-json-mode json-ts-mode json)))
       (when (treesit-language-available-p (nth 2 mapping))
@@ -146,10 +155,7 @@ language servers that freeze the command loop on first contact."
               ("r" . eglot-rename)
               ("f" . eglot-format)
               ("a" . eglot-code-actions)
-              ("d" . eldoc-doc-buffer)
-              ("n" . ltl/eldoc-scroll-up)
-              ("p" . ltl/eldoc-scroll-down)
-              ("h" . ltl/eldoc-help-at-point))
+              ("d" . eldoc-doc-buffer))
   :custom
   ;; Do not sit on the command loop waiting for initialize.
   ;; The buffer stays editable; the server attaches when it is ready.
@@ -213,9 +219,9 @@ language servers that freeze the command loop on first contact."
 ;; to read than cramped echo-area messages.
 (defun ltl/eldoc-box-position-in-window (width _height)
   "Place the hover doc at the upper-right of the selected window.
-The package default uses the parent frame's corners and `eldoc-box--window-side'.
-A left sidebar such as Treemacs makes the edit window look \"right-sided\",
-so the popup jumps to the frame's upper-left and covers the tree."
+The default uses parent frame corners and `eldoc-box--window-side'.
+A left sidebar like Treemacs makes the edit window look right-sided,
+causing the popup to jump upper-left and cover the tree."
   (pcase-let ((`(,_offset-l ,offset-r ,offset-t) eldoc-box-offset)
               (`(,left ,top ,right ,_bottom) (window-body-pixel-edges)))
     (cons (max left (- right width offset-r))
@@ -302,6 +308,11 @@ child frames, so this pops the Eldoc buffer instead."
     (eldoc-doc-buffer t)
     (ltl/eldoc-hide-hover)))
 
+(bind-keys :map ltl/lsp-map
+  ("n" . ltl/eldoc-scroll-up)
+  ("p" . ltl/eldoc-scroll-down)
+  ("h" . ltl/eldoc-help-at-point))
+
 (use-package eldoc-box
   :diminish
   ;; At-point child frames were rebuilt on every cursor move while LSP
@@ -342,8 +353,8 @@ child frames, so this pops the Eldoc buffer instead."
   :defer t
   :commands compile-multi)
 
-;; `apheleia' formats in a subprocess on save. That is the async path;
-;; `clang-format-buffer' / `rust-format-buffer' stay available but block.
+;; `apheleia' formats in a subprocess on save (including clang-format
+;; for C/C++ and rustfmt for Rust), keeping formatting off the command loop.
 (use-package apheleia
   :defer t
   :commands (apheleia-mode apheleia-format-buffer)
@@ -355,12 +366,6 @@ child frames, so this pops the Eldoc buffer instead."
          . apheleia-mode)
   :bind (:map ltl/lsp-map
               ("F" . apheleia-format-buffer)))
-
-;; Keep clang-format available as an explicit formatter for C/C++ buffers
-;; and one-off region formatting.
-(use-package clang-format
-  :defer t
-  :commands (clang-format-buffer clang-format-region))
 
 ;; `dumb-jump' is a practical fallback for jump-to-definition when no
 ;; language server is available or indexed yet.
@@ -394,11 +399,13 @@ child frames, so this pops the Eldoc buffer instead."
   :defer t
   :hook ((css-mode scss-mode html-mode) . rainbow-mode))
 
-;; `dap-mode' is kept on demand because debugging is important but not a
-;; startup-critical workflow.
-(use-package dap-mode
+;; `dape' provides Debug Adapter Protocol support without pulling in
+;; `lsp-mode' and its transitive stack (unlike `dap-mode').
+(use-package dape
   :defer t
-  :commands (dap-debug dap-debug-edit-template))
+  :commands (dape dape-breakpoint-toggle)
+  :custom
+  (dape-buffer-window-arrangement 'right))
 
 ;;; Lisp Editing
 
@@ -412,7 +419,12 @@ child frames, so this pops the Eldoc buffer instead."
          (lisp-mode . enable-paredit-mode)
          (ielm-mode . enable-paredit-mode)
          (lisp-interaction-mode . enable-paredit-mode)
-         (scheme-mode . enable-paredit-mode)))
+         (scheme-mode . enable-paredit-mode))
+  :config
+  ;; Let paredit own delimiter balancing in Lisp modes instead of doubling up
+  ;; with global `electric-pair-mode'.
+  (add-hook 'paredit-mode-hook
+            (lambda () (electric-pair-local-mode -1))))
 
 ;; Color each nesting depth differently so deeply nested forms are easier
 ;; to parse visually.
@@ -431,29 +443,6 @@ child frames, so this pops the Eldoc buffer instead."
   (highlight-thing-delay-seconds 1.25)
   (highlight-thing-limit-to-defun t)
   (highlight-thing-exclude-thing-under-point t))
-
-;; `sly' is the Common Lisp IDE entry point, kept lazy because it depends
-;; on an external Lisp runtime and is not always needed.
-(use-package sly
-  :defer t
-  :commands (sly sly-connect))
-
-;;; Project Management
-
-;; `perspective' gives named workspaces, which helps keep unrelated
-;; project/task window sets separate in long Emacs sessions.
-(use-package perspective
-  :defer t
-  :custom
-  ;; Keep package-level prefixes in the same user-reserved C-c namespace.
-  (persp-mode-prefix-key (kbd "C-c w"))
-  :init
-  (add-hook 'elpaca-after-init-hook
-            (lambda ()
-              ;; Optional loading keeps the project-management layer from
-              ;; breaking startup on machines that do not use Perspective.
-              (when (require 'perspective nil t)
-                (persp-mode 1)))))
 
 (provide 'init-programming-core)
 ;;; init-programming-core.el ends here

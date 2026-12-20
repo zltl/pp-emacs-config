@@ -13,23 +13,6 @@
 ;;
 ;;; Code:
 
-;; Persist state
-;; Persist State flushes state that is normally flushed in
-;; kill-emacs-hook, which I'm trying not to call until I die.
-(use-package persist-state
-  :ensure (persist-state :type git :protocol https
-                         :host github :repo "emacsmirror/persist-state"
-                         :inherit nil)
-  :defer t
-  :diminish
-  :init
-  (add-hook 'elpaca-after-init-hook
-            (lambda ()
-              ;; Optional `require' allows the editor core to load even if
-              ;; this persistence helper is not installed yet.
-              (when (require 'persist-state nil t)
-                (persist-state-mode 1)))))
-
 ;; Newline at end of file
 ;; Keeping a trailing newline matches Unix conventions and prevents noisy
 ;; diffs in tools that expect text files to end with one.
@@ -79,9 +62,9 @@
       load-prefer-newer t
       ;; Copying backups avoids clobbering symlinks or hardlinks owned by
       ;; the original file, which is safer in dotfiles and deployment repos.
-      backup-by-copying t
-      ;; Backups are placed into your Emacs directory, e.g. xxxx/backups
-      backup-directory-alist `(("." . ,(concat user-emacs-directory "backups")))
+      backup-by-copying ltl/backup-by-copying
+      ;; Backups are placed into `ltl/backup-directory' (default: ~/.emacs.d/backups/)
+      backup-directory-alist `(("." . ,ltl/backup-directory))
       delete-old-versions 1
       kept-new-versions 6
       kept-old-versions 2
@@ -100,8 +83,7 @@
 ;; feel natural instead of requiring a manual delete first.
 (use-package delsel
   :ensure nil
-  :custom
-  (delete-selection-mode))
+  :hook (after-init . delete-selection-mode))
 
 ;; set-mark-command-repeat-pop means we only need to hit C-u or C-x
 ;; once before subsequent C-SPC, which makes it much nicer to
@@ -119,12 +101,19 @@
 ;; values.
 (setf save-interprogram-paste-before-kill t)
 (setf kill-do-not-save-duplicates t)
-(setq-default indent-tabs-mode nil)
+(setq-default indent-tabs-mode ltl/use-tabs
+              tab-width ltl/indent-level)
+(add-hook 'prog-mode-hook
+          (lambda ()
+            (setq-local show-trailing-whitespace ltl/show-trailing-whitespace)))
 
-;; editorconfig for emacs
+;; editorconfig for emacs (built-in since Emacs 30)
 ;; Respect per-project formatting rules so indentation, line endings, and
 ;; whitespace defaults follow the repository instead of global preferences.
+(when (< emacs-major-version 30)
+  (elpaca editorconfig))
 (use-package editorconfig
+  :ensure nil
   :defer t
   :diminish
   :init
@@ -199,11 +188,12 @@
 ;; Auto-revert is configured once in `init-files' (notify-based, quieter).
 ;; Enabling it here as well started two revert loops.
 
-;; `smartparens' adds structural editing commands beyond plain auto-pairs:
-;; slurp/barf, sexp navigation, unwrap, and context-aware pair handling.
+;; `smartparens' adds structural editing commands (slurp/barf, unwrap,
+;; sexp navigation) on C-c p. Keep `smartparens-mode' off by default so it
+;; does not fight built-in `electric-pair-mode' or `paredit' on every key.
 (use-package smartparens
   :ensure t
-  :hook (prog-mode text-mode markdown-mode)
+  :defer t
   :commands
   (sp-cheat-sheet
    sp-kill-sexp sp-unwrap-sexp
@@ -332,11 +322,6 @@
                           :inherit nil)
   :defer t)
 
-;; `polymode' supports buffers that mix multiple languages, such as
-;; literate docs or templating files with embedded source blocks.
-(use-package polymode
-  :defer t)
-
 ;; repeat-mode - Repeat last command with single key (Emacs 28+)
 ;; Repeat mode turns families of commands into compact key sequences, so
 ;; repeated window/tab/navigation operations require less chording.
@@ -357,6 +342,13 @@
   ;; Prefer real characters over pixel bars so rendering stays crisp in
   ;; terminals and mixed-font setups.
   (indent-bars-prefer-character t))
+
+;; `clipetty' copies kills from terminal Emacs (including over SSH and
+;; tmux/screen) to the host system clipboard via OSC 52; GUI frames are
+;; left untouched.
+(use-package clipetty
+  :diminish
+  :hook (elpaca-after-init . global-clipetty-mode))
 
 ;; `envrc' imports per-project environment variables from .envrc, which
 ;; keeps language servers, compilers, and tests aligned with the shell.

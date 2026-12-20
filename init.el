@@ -1,4 +1,4 @@
-;;; init.el --- Initialization file -*- no-byte-compile: t -*-
+;;; init.el --- Initialization file -*- lexical-binding: t; no-byte-compile: t -*-
 ;;; Commentary:
 
 ;; This file bootstraps the configuration, which is divided into
@@ -58,10 +58,11 @@
 ;; your hand-written Emacs Lisp with automatically-generated Lisp from the
 ;; customize menu. The following setting instead writes customizations to a
 ;; separate file, custom.el, to keep your init.el clean.
-(when (and ltl/custom-file
-           (file-exists-p ltl/custom-file))
-  (message "Loading custom file %s..." ltl/custom-file)
-  (load ltl/custom-file))
+(setq custom-file ltl/custom-file)
+(when (and custom-file
+           (file-exists-p custom-file))
+  (message "Loading custom file %s..." custom-file)
+  (load custom-file))
 
 
 
@@ -93,6 +94,9 @@
       (make-directory pathname t))
   pathname)
 
+(defvar ltl/failed-modules nil
+  "List of (MODULE . ERROR-MESSAGE) entries that failed in `ltl/safe-require'.")
+
 (defun ltl/safe-require (module)
   "Safely load MODULE with error handling and logging."
   (condition-case err
@@ -101,6 +105,7 @@
         (message "✓ Loaded %s" module)
         t)
     (error
+     (push (cons module (error-message-string err)) ltl/failed-modules)
      (message "✗ Failed to load %s: %s" module (error-message-string err))
      nil)))
 

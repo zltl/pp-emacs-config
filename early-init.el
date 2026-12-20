@@ -1,4 +1,4 @@
-;;; early-init.el --- Early Init File -*- no-byte-compile: t -*-
+;;; early-init.el --- Early Init File -*- lexical-binding: t; no-byte-compile: t -*-
 
 ;; This file is loaded before the package manager and UI are initialized.
 ;; We use it for critical performance optimizations that must happen early.

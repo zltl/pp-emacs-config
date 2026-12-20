@@ -1,9 +1,9 @@
 ;;; init-custom-vars.el --- User customizable variables -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; This file contains user-customizable variables for the Emacs configuration.
-;; Users can customize these values using M-x customize-group RET ltl RET
-;; or by setting them directly in their init file.
+;; User-customizable variables for this Emacs configuration.
+;; Every variable defined here is actively wired into the modules that own
+;; the corresponding feature. Customize via `M-x customize-group RET ltl RET'.
 
 ;;; Code:
 
@@ -34,7 +34,7 @@ For example, 110 means size 11, 120 means size 12."
   "Default color theme."
   :type 'symbol
   :group 'ltl
-  :options '(spacemacs-dark spacemacs-light doom-one doom-vibrant))
+  :options '(spacemacs-dark spacemacs-light modus-vivendi modus-operandi))
 
 ;;; Feature Toggles
 
@@ -61,15 +61,10 @@ Includes org-re-reveal and oer-reveal packages."
   :type 'boolean
   :group 'ltl)
 
-;;; Programming Settings
+;;; Editing Settings
 
 (defcustom ltl/indent-level 4
-  "Default indentation level for programming modes."
-  :type 'integer
-  :group 'ltl)
-
-(defcustom ltl/web-indent-level 2
-  "Indentation level for web development (JS, TS, HTML, CSS)."
+  "Default indentation width (`tab-width') for programming modes."
   :type 'integer
   :group 'ltl)
 
@@ -83,40 +78,15 @@ Includes org-re-reveal and oer-reveal packages."
   :type 'boolean
   :group 'ltl)
 
-;;; LSP Settings
-
-(defcustom ltl/lsp-language-servers
-  '((go . "gopls")
-    (c . "clangd")
-    (cpp . "clangd")
-    (python . "pyright")
-    (rust . "rust-analyzer")
-    (typescript . "typescript-language-server")
-    (javascript . "typescript-language-server"))
-  "Alist of language to language server mappings."
-  :type '(alist :key-type symbol :value-type string)
-  :group 'ltl)
-
-(defcustom ltl/lsp-enable-snippets t
-  "Whether to enable snippet completion in LSP."
-  :type 'boolean
-  :group 'ltl)
-
-(defcustom ltl/lsp-enable-on-type-formatting nil
-  "Whether to enable automatic formatting while typing.
-This can be distracting for some users."
-  :type 'boolean
-  :group 'ltl)
-
 ;;; Org Mode Settings
 
 (defcustom ltl/org-directory "~/org"
-  "Directory for org files."
+  "Directory for Org files."
   :type 'directory
   :group 'ltl)
 
 (defcustom ltl/org-agenda-files '("~/org/agenda.org")
-  "List of files to include in org agenda."
+  "List of files to include in Org agenda."
   :type '(repeat file)
   :group 'ltl)
 
@@ -135,67 +105,38 @@ Default is 4MB. Language-server responses are often in the
   :type 'integer
   :group 'ltl)
 
-;;; Backup and Auto-save Settings
+;;; Backup Settings
 
 (defcustom ltl/backup-directory (expand-file-name "backups/" user-emacs-directory)
   "Directory for backup files."
   :type 'directory
   :group 'ltl)
 
-(defcustom ltl/auto-save-directory (expand-file-name "auto-saves/" user-emacs-directory)
-  "Directory for auto-save files."
-  :type 'directory
-  :group 'ltl)
-
 (defcustom ltl/backup-by-copying t
   "Whether to backup files by copying instead of renaming.
-Safer but slower."
+Safer for symlinks and hardlinks."
   :type 'boolean
-  :group 'ltl)
-
-;;; Git Settings
-
-(defcustom ltl/magit-auto-revert t
-  "Whether to automatically revert buffers when files change in Git."
-  :type 'boolean
-  :group 'ltl)
-
-;;; Shell Settings
-
-(defcustom ltl/default-shell 'eshell
-  "Default shell to use in Emacs."
-  :type '(choice (const :tag "Eshell" eshell)
-                 (const :tag "Vterm" vterm)
-                 (const :tag "Shell" shell)
-                 (const :tag "Ansi-term" ansi-term))
   :group 'ltl)
 
 ;;; Helper Functions
 
 (defun ltl/apply-custom-settings ()
-  "Apply custom settings from ltl/custom variables.
-This function should be called after init-custom-vars is loaded."
+  "Re-apply live settings from `ltl/' custom variables."
   (interactive)
-  
-  ;; Apply performance settings
-  (setq gc-cons-threshold ltl/gc-cons-threshold)
-  (setq read-process-output-max ltl/read-process-output-max)
-  
-  ;; Apply font settings (if GUI)
+  (setq gc-cons-threshold ltl/gc-cons-threshold
+        read-process-output-max ltl/read-process-output-max
+        backup-by-copying ltl/backup-by-copying
+        backup-directory-alist `(("." . ,ltl/backup-directory)))
   (when (display-graphic-p)
     (set-face-attribute 'default nil
                         :family ltl/default-font
                         :height ltl/font-size))
-  
-  ;; Apply programming settings
-  (setq-default indent-tabs-mode ltl/use-tabs)
-  (setq-default tab-width ltl/indent-level)
-  
+  (setq-default indent-tabs-mode ltl/use-tabs
+                tab-width ltl/indent-level)
   (message "✓ Applied custom settings from ltl/ variables"))
 
 (defun ltl/reset-custom-settings ()
-  "Reset custom settings to their default values.
-This is useful for troubleshooting."
+  "Reset all `ltl/' custom variables to their default values."
   (interactive)
   (when (yes-or-no-p "Reset all ltl/ custom variables to defaults? ")
     (dolist (symbol (apropos-internal "^ltl/"))

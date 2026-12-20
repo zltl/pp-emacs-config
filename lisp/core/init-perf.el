@@ -19,6 +19,10 @@
 ;;
 ;;; Code:
 
+(declare-function profiler-reset "profiler")
+(declare-function profiler-stop "profiler")
+(declare-function profiler-report "profiler")
+
 ;; Bidirectional text's bracket algorithm is expensive on long lines and
 ;; rarely useful for source code. Paragraph direction stays LTR so CJK
 ;; still renders, without paying the full bidi scan on every redisplay.

@@ -26,16 +26,6 @@
   ([remap downcase-word] . downcase-dwim)
   ([remap upcase-word] . upcase-dwim))
 
-;; Title case
-;; Gosh, I wish I’d had this when I was so active on MusicBrainz.
-;; `titlecase' is niche, so keep it lazy-loaded until a title-formatting
-;; command is actually needed.
-(use-package titlecase
-  :ensure (titlecase :type git :protocol https
-                     :host github :repo "ShuguangSun/titlecase.el"
-                     :inherit nil)
-  :defer t)
-
 ;; Jinx is a just-in-time spell checker.
 ;; Jinx uses modern Enchant-based checking and feels much lighter than
 ;; classic ispell workflows for on-demand spelling corrections.

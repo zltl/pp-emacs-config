@@ -260,7 +260,7 @@ Safe to re-run.  Prints a short status in the echo area."
                (locate-library "vterm"))))
 
 ;; vterm - libvterm terminal emulator
-;; Agent TUIs (cursor-agent / Claude / qodercli / Codex) run here so PTY work
+;; Agent TUIs (cursor-agent / Claude / qodercli / Codex / agy) run here so PTY work
 ;; stays in C instead of Eat's Elisp emulator, which can freeze Emacs.
 (use-package vterm
   :ensure (vterm :host github
@@ -312,6 +312,8 @@ Safe to re-run.  Prints a short status in the echo area."
 ;; Eshell configuration
 ;; `eshell' stays useful as a Lisp-native shell for quick project-local
 ;; commands, especially when you want buffer integration over a full TTY.
+(declare-function eshell/pwd "em-dirs")
+
 (use-package eshell
   :ensure nil
   :defer t

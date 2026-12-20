@@ -26,19 +26,19 @@ This is a well-organized Emacs configuration designed for developers, especially
 
 ## Highlights
 
-> **Latest Update (2026-09):** Multi-backend agent CLI (sessions, `aiTitle`, persisted backend), Eglot/gopls hitch, Go PATH, terminal Eldoc
+> **Latest Update (2026-12):** Multi-backend Agent CLI (`agy` / `claude-code` / `codex` / `qodercli` / `cursor-agent` with ready-aware send queue, `@path:L1-L2` region refs, `C-c c C` continue/resume, `C-c c D` repo diff), `wgrep` + `dape` + `clipetty` (OSC 52), Elpaca lockfile (`elpaca-lock.el`), and `make check` CI verification.
 
 - **Fast Startup** - Lazy loading, native compilation, and `init-perf` command-loop knobs
 - **Modular Structure** - 27 modules in 6 categories (`lisp/core|ui|editing|tools|lang|apps`)
-- **Modern UI** - Themes, icons, tab-bar, and doom-modeline
-- **Easy Customization** - `ltl/` variables via `M-x customize-group RET ltl`
-- **AI-Powered** - minuet inline completion, qodercli/cursor-agent/claude/codex side panel, and gptel
-- **Smart Completion** - Corfu + Vertico + Eglot (Flymake diagnostics; Flycheck only in Elisp)
+- **Modern UI** - Themes, `nerd-icons`, built-in `tab-bar`, and `doom-modeline`
+- **Easy Customization** - Live `ltl/` variables via `M-x customize-group RET ltl` (isolated in `custom.el`)
+- **AI-Powered** - minuet inline completion, qodercli/cursor-agent/claude/codex/agy side panel, and gptel
+- **Smart Completion** - Corfu + Vertico + Orderless + Consult + Embark + `wgrep` + Eglot (Flymake diagnostics; Flycheck only in Elisp)
 - **Tree-sitter** - Built-in highlighting; grammars install on demand (`M-x ltl/setup-install-grammars`)
-- **Elpaca 0.12** - Async package manager
-- **Project-Aware** - Built-in project.el integration
-- **App Ecosystem** - Elfeed RSS, Forge GitHub, auth-source-pass
-- **Health Check** - `M-x ltl/doctor`
+- **Elpaca 0.12** - Async package manager with reproducible `elpaca-lock.el`
+- **Project-Aware** - Built-in `project.el` + `tab-bar` + `dape` debugger
+- **App Ecosystem** - Elfeed RSS, Forge GitHub, auth-source-pass, terminal OSC 52 clipboard (`clipetty`)
+- **Health Check & Smoke Tests** - `M-x ltl/doctor` (`*ltl-doctor*`) and `make check`
 
 ---
 
@@ -57,10 +57,9 @@ This configuration uses specific fonts for the best visual experience.
 ### Required Fonts
 
 1. **[Source Code Pro](https://github.com/adobe-fonts/source-code-pro)** - Main programming font
-2. **[Source Code Pro Nerd Font](https://www.nerdfonts.com/)** - Programming font with icons
+2. **[Source Code Pro Nerd Font](https://www.nerdfonts.com/)** - Programming font with icons (used by `nerd-icons`)
 3. **[Droid Sans Fallback](http://fonts3.com/fonts/d/Droid-Sans-Fallback.html)** - CJK characters support
 4. **[Source Han Sans CN](https://github.com/adobe-fonts/source-han-sans)** - Chinese font (思源黑体)
-5. **[all-the-icons](https://github.com/domtronn/all-the-icons.el)** - Icon fonts (installed automatically)
 
 ### Automatic Installation (Recommended)
 
@@ -91,10 +90,7 @@ In Emacs:
 M-x load-file RET ~/.emacs.d/install-fonts.el RET
 M-x check-required-fonts RET
 ```
-
-### Manual Installation
-
-See [FONT_INSTALLATION.md](FONT_INSTALLATION.md) for detailed platform-specific instructions.
+Or run `M-x ltl/doctor` (or `make doctor`).
 
 ---
 
@@ -150,7 +146,7 @@ export DEEPSEEK_API_KEY="..."
 - `M-e` — dismiss
 - `C-c t m` — toggle auto-suggestion (`minuet-auto-suggestion-debounce-delay` 0.6s)
 
-### Agent CLI (qodercli / cursor-agent / claude-code / codex)
+### Agent CLI (qodercli / cursor-agent / claude-code / codex / agy)
 
 A right-hand vterm pane that can run several agent TUIs at once. Do **not** send these CLIs through Eat — Ink-style redraws freeze Emacs. First use compiles `vterm-module` (`M-x ltl/vterm-setup` or `C-c c V`). On Ubuntu/Debian and Arch, missing cmake/libtool packages are installed automatically (sudo may prompt).
 
@@ -160,19 +156,22 @@ A right-hand vterm pane that can run several agent TUIs at once. Do **not** send
 |---------|------------|--------|
 | `qodercli` | `qodercli` | `--session-id`; task title from `~/.qoder/projects/.../*.jsonl` |
 | `cursor-agent` | `agent`, fallback `cursor-agent` | Cursor Agent CLI |
-| `claude-code` | `claude` | `--session-id`; `C-c c !` adds `--dangerously-skip-permissions` |
-| `codex` | `codex` | OpenAI Codex CLI (`@file` refs). Listed in `C-c c i` even if missing |
+| `claude-code` | `claude` | `--session-id`; `C-c c !` (`--dangerously-skip-permissions`), `C-c c C` (`--continue`) |
+| `codex` | `codex` | OpenAI Codex CLI (`@file` refs); `C-c c !` (`--full-auto`). Listed in `C-c c i` even if missing |
+| `agy` | `agy` | Antigravity CLI (`@file` / `@file:L1-L2` refs); `C-c c !` (`--dangerously-skip-permissions`), `C-c c C` (`--continue`, `C-u` picks conversation) |
 
 `C-c c a` saves the default backend to `var/agent-backend` and restores it on the next Emacs start. After that, `C-c c c` opens **that** backend, not whichever session last had focus.
 
 **Sessions:**
 
 - `C-c c n` starts another session; the old ones stay alive
+- `C-c c C` continues the most recent conversation (`C-u C-c c C` on `agy` picks any saved conversation)
 - `C-c c l` lists live sessions by task summary
 - Buffer name follows the summary: `*ai-agent: …*`
-- qodercli / claude-code write `aiTitle` into their JSONL transcript; Emacs polls it and renames the buffer
+- qodercli / claude-code write `aiTitle` into their JSONL transcript; `agy` and OSC-title TUIs sync titles automatically
 - `C-c c m` sets the summary by hand and locks it so the CLI title cannot overwrite it
 - Prefix on `C-c c n`: `C-u` replaces the current session; `C-u C-u` asks for a workdir first
+- File-backed regions send compact `@relative/path:Lstart-Lend` references; sends are queued until a newly launched TUI settles so startup prompts are never dropped
 - New sessions reuse the existing right pane (no extra split). TTY width is capped at 72 columns (`ltl/agent-window-width` is 100 on GUI)
 - Workdir is project.el / `.git` / `default-directory`, or `C-c c w` / `ltl/agent-directory`
 
@@ -181,6 +180,7 @@ A right-hand vterm pane that can run several agent TUIs at once. Do **not** send
 | Key | Command | Description |
 |-----|---------|-------------|
 | `C-c c c` | `ltl/agent` | Focus or start the **saved** default backend |
+| `C-c c C` | `ltl/agent-continue` | Continue latest conversation (`C-u` picks saved `agy` conversation) |
 | `C-c c n` | `ltl/agent-new` | Another session (same backend) |
 | `C-c c l` | `ltl/agent-select` | Pick a live session by task summary |
 | `C-c c m` | `ltl/agent-rename` | Set / lock the task summary |
@@ -188,15 +188,16 @@ A right-hand vterm pane that can run several agent TUIs at once. Do **not** send
 | `C-c c i` | `ltl/agent-status` | Show which CLIs are on `PATH` |
 | `C-c c V` | `ltl/vterm-setup` | Install/compile vterm module |
 | `C-c c w` | `ltl/agent-set-directory` | Workdir for the next new session |
-| `C-c c !` | `ltl/agent-claude-dangerous` | New Claude session, skip permissions |
-| `C-c c s` | `ltl/agent-send-buffer` | `@file` the current buffer |
-| `C-c c r` | `ltl/agent-send-region` | Send the region via a temp file |
+| `C-c c !` | `ltl/agent-dangerous` | New session with backend skip-permissions flag (`claude-code` / `agy` / `codex`) |
+| `C-c c s` | `ltl/agent-send-buffer` | `@path` reference for the current buffer |
+| `C-c c r` | `ltl/agent-send-region` | `@path:Lstart-Lend` reference (temp file fallback for non-file buffers) |
 | `C-c c e` | `ltl/agent-explain` | Explain region or buffer |
 | `C-c c v` | `ltl/agent-review` | Review current buffer |
 | `C-c c f` | `ltl/agent-fix-error` | Buffer + Flymake/Flycheck diagnostics |
 | `C-c c t` | `ltl/agent-generate-tests` | Generate unit tests |
 | `C-c c R` | `ltl/agent-refactor` | Refactor with a typed instruction |
 | `C-c c d` | `ltl/agent-diff-current-file` | Magit/VC diff of the current file |
+| `C-c c D` | `ltl/agent-diff-repo` | Repository working-tree diff to review agent edits |
 | `C-c c z` | `ltl/agent-fullscreen` | Toggle agent-only layout |
 | `C-c c k` | `ltl/agent-stop` | Kill the subprocess, keep the buffer |
 | `C-c c x` | `ltl/agent-restart` | Restart same backend / root / flags |
@@ -214,7 +215,7 @@ A right-hand vterm pane that can run several agent TUIs at once. Do **not** send
 
 Install Codex later with the official CLI (`codex` on `PATH`); until then `C-c c i` shows `[--] codex` and `C-c c a` will not select it.
 
-If an old Eat-backed session is still frozen, kill the `agent` / `qodercli` / `claude` / `codex` child from another shell, then restart Emacs so new sessions use vterm.
+If an old Eat-backed session is still frozen, kill the `agent` / `qodercli` / `claude` / `codex` / `agy` child from another shell, then restart Emacs so new sessions use vterm.
 
 ### gptel
 
@@ -470,99 +471,39 @@ rm -rf ~/.emacs.d/var/
 - Check a language: `M-: (treesit-language-available-p 'go)`
 
 **Problem: Fonts not displaying correctly**
-- Ensure all required fonts are installed
+- Ensure all required fonts (including Nerd Fonts) are installed via `./install-fonts.sh`
 - Restart Emacs after installing fonts
-- Run `M-x all-the-icons-install-fonts` if icons are missing
+- Run `M-x nerd-icons-install-fonts` if icon glyphs are missing
 
-## Documentation Guides
+## Documentation & Verification
 
-This configuration comes with comprehensive documentation:
+Documentation is consolidated into two files:
+- **[README.md](README.md)** - Installation, architecture, and feature reference
+- **[QUICK_REFERENCE.md](QUICK_REFERENCE.md)** - Day-to-day keybindings and command cheat sheet
 
-### Getting Started
-- **[README.md](README.md)** - You are here! Main overview
-- **[CHECKLIST.md](CHECKLIST.md)** - Step-by-step setup checklist
+### Batch Verification & Lockfile (`Makefile`)
 
-### Reference
-- **[QUICK_REFERENCE.md](QUICK_REFERENCE.md)** - Command cheat sheet
-  - Common commands for all features
-  - Important variables
-  - Emergency fixes
-  - Common scenarios
-
-- **[ELPACA_GUIDE.md](ELPACA_GUIDE.md)** - Package manager reference
-  - Package installation and management
-  - Common commands and workflows
-  - Troubleshooting package issues
-
-- **[FONT_INSTALLATION.md](FONT_INSTALLATION.md)** - Font installation guide
-  - Automatic font installation scripts
-  - Manual installation instructions
-  - Platform-specific guides
-  - Troubleshooting
-
-### Testing & Validation
-- **[TESTING.md](TESTING.md)** - Testing procedures
-  - Startup tests, health checks
-  - Module loading verification
-  - Feature testing for LSP, Git, completion
-  - Performance benchmarks
+```bash
+cd ~/.emacs.d
+make check    # Startup smoke test, invariant assertions, and byte-compile all 27 modules
+make doctor   # Run ltl/doctor in batch mode
+make lock     # Refresh elpaca-lock.el after updating packages
+```
 
 ## Configuration Health Check
 
-Run the built-in diagnostic tool to check your configuration:
+Run the built-in diagnostic tool to inspect your environment in a dedicated read-only `*ltl-doctor*` buffer (`g` refreshes, `q` closes):
 
 ```elisp
 M-x ltl/doctor
 ```
 
-This will check:
-- ✓ Emacs version
-- ✓ Required programs (git, ag, fd, node, etc.)
-- ✓ Fonts installation
-- ✓ Language servers (gopls, clangd, rust-analyzer, etc.)
-- ✓ Directory structure
-- ✓ Elpaca package manager
-- ✓ Tree-sitter availability (grammars are optional until you install them)
-
-Example output:
-```
-═══════════════════════════════════════════════════════
-  Emacs Configuration Health Check
-  2026-09-04 15:00:00
-═══════════════════════════════════════════════════════
-
-✓ Emacs version: 32.0.50
-✓ Directory exists: lisp
-✓ Directory exists: etc
-✓ Elpaca is loaded
-  Installer version: 0.12
-✓ All required programs found
-✓ Found programs: git, ag, node
-✓ All required fonts installed
-✓ Found language servers:
-  - gopls (Go language server)
-  - clangd (C/C++ language server)
-✓ Tree-sitter is available
-  ✓ Grammar installed: go
-  ✓ Grammar installed: python
-
-═══════════════════════════════════════════════════════
-  Summary
-═══════════════════════════════════════════════════════
-  ✓ Emacs Version
-  ✓ Directories
-  ✓ Elpaca
-  ✓ Executables
-  ✓ Fonts
-  ✓ Language Servers
-  ✓ Tree-sitter
-
-Checks passed: 7/7
-Time elapsed: 0.15 seconds
-═══════════════════════════════════════════════════════
-
-✓ All checks passed! Your configuration is healthy.
-```
+Checks covered:
+- Emacs version & startup module errors (`ltl/failed-modules`)
+- Runtime invariants (`custom-file`, `orderless`, `delete-selection-mode`, `elpaca-lock.el`)
+- Directories, Elpaca status, and queued package count
+- External programs (`git`, `rg`, `fd`, `node`) and installed AI Agent CLIs
+- Fonts, language servers, Tree-sitter grammars, and `vterm-module`
 
 ---
 
@@ -576,40 +517,44 @@ The configuration is organized into **6 categories** and **27 modules**:
 .emacs.d/
 ├── init.el                 # Main entry point
 ├── early-init.el           # Early initialization
+├── elpaca-lock.el          # Pinned Elpaca package revisions (`make lock`)
+├── Makefile                # `make check`, `make lock`, `make doctor`
+├── scripts/check.el        # Batch startup/invariant/byte-compile verification
 ├── custom.el               # Auto-generated customizations (gitignored)
-├── README.md               # This file
+├── README.md               # Main documentation
+├── QUICK_REFERENCE.md      # Day-to-day command & keybinding cheat sheet
 ├── LICENSE                 # MIT License
 │
 ├── lisp/                   # Configuration modules
 │   ├── core/
 │   │   ├── init-const.el       # OS / Emacs version predicates
-│   │   ├── init-elpa.el        # Elpaca 0.12
-│   │   ├── init-custom-vars.el # ltl/ customizable variables
-│   │   ├── init-doctor.el      # M-x ltl/doctor
+│   │   ├── init-elpa.el        # Elpaca 0.12 + lockfile support
+│   │   ├── init-custom-vars.el # Live ltl/ customizable variables
+│   │   ├── init-doctor.el      # M-x ltl/doctor (*ltl-doctor*)
 │   │   └── init-perf.el        # Redisplay, so-long, profiler
 │   │
 │   ├── ui/
-│   │   ├── init-themes.el      # Theme, fonts, icons, modeline
+│   │   ├── init-themes.el      # Theme, fonts, nerd-icons, modeline, tab-bar
 │   │   └── init-dashboard.el   # Startup dashboard
 │   │
 │   ├── editing/
-│   │   ├── init-editor.el      # Smartparens, multiple-cursors, Treemacs
-│   │   ├── init-text.el        # jinx spell-check
-│   │   └── init-complete.el    # Corfu, Vertico, Consult, Yasnippet
+│   │   ├── init-editor.el      # electric-pair, multiple-cursors, Treemacs, clipetty
+│   │   ├── init-text.el        # jinx spell-check, DWIM case
+│   │   └── init-complete.el    # Corfu, Vertico, Orderless, Consult, Embark, Yasnippet
 │   │
 │   ├── tools/
 │   │   ├── init-bindings.el    # C-c prefix maps, which-key
 │   │   ├── init-window-resize.el
-│   │   ├── init-files.el       # recentf, project.el, dired
+│   │   ├── init-files.el       # recentf, project.el, dired, tramp
 │   │   ├── init-git.el         # Magit, Forge, diff-hl
-│   │   └── init-search.el      # Consult / ag
+│   │   └── init-search.el      # wgrep (Consult + Embark editable grep)
 │   │
 │   ├── lang/
-│   │   ├── init-programming-core.el      # Tree-sitter, Eglot, Eldoc
+│   │   ├── init-programming-core.el      # Tree-sitter, Eglot, Eldoc, Apheleia, dape
 │   │   ├── init-programming-systems.el   # C/C++, Rust, Go, Protobuf
-│   │   ├── init-programming-web.el       # JS/TS, Tailwind
+│   │   ├── init-programming-web.el       # JS/TS
 │   │   ├── init-programming-scripting.el # Python, Lua
-│   │   └── init-programming-misc.el      # Other languages
+│   │   └── init-programming-misc.el      # Jsonnet, Markdown, YAML, CMake, Bazel, Docker, CSV
 │   │
 │   └── apps/
 │       ├── init-applications.el # UUID, Rime
@@ -643,28 +588,28 @@ The configuration is organized into **6 categories** and **27 modules**:
 - **init-dashboard.el** - Startup dashboard with recent files and projects
 
 ### Editing (`lisp/editing/`)
-- **init-editor.el** - Smartparens, multiple-cursors, Treemacs, ace-window
-- **init-complete.el** - Corfu, Vertico, Consult, Yasnippet; Flycheck only in `emacs-lisp-mode`
+- **init-editor.el** - `electric-pair-mode`, lazy `C-c p` Smartparens, multiple-cursors, Treemacs, ace-window, `clipetty` (OSC 52)
+- **init-complete.el** - Corfu, Vertico, Orderless, Consult, Embark, Yasnippet; Flycheck only in `emacs-lisp-mode`
 - **init-text.el** - Spell checking with jinx
 
 ### Tools (`lisp/tools/`)
-- **init-bindings.el** - Keybindings and which-key
+- **init-bindings.el** - Keybindings and which-key (built-in on Emacs 30+)
 - **init-window-resize.el** - Persistent resize menu (`C-c t w`)
-- **init-files.el** - recentf, project.el, dired
-- **init-search.el** - Consult and ag
+- **init-files.el** - recentf, project.el, dired, tramp
+- **init-search.el** - `wgrep` for editable `consult-ripgrep` / `embark-export` refactoring
 - **init-git.el** - Magit, magit-todos, Forge, git-link, git-timemachine, diff-hl
 
 ### Language Support (`lisp/lang/`)
-- **init-programming-core.el** - Tree-sitter, Eglot, Combobulate, Eldoc hover
+- **init-programming-core.el** - Tree-sitter, Eglot, Combobulate, Eldoc hover, Apheleia, `dape`
 - **init-programming-systems.el** - C/C++, Rust, Go, Protobuf
-- **init-programming-web.el** - TypeScript/JavaScript, Tailwind CSS
+- **init-programming-web.el** - TypeScript/JavaScript
 - **init-programming-scripting.el** - Python, Lua, Shell
-- **init-programming-misc.el** - Other languages and config files
+- **init-programming-misc.el** - Jsonnet, Markdown, YAML, CSV, CMake, Bazel, Docker, Nginx, `.env`
 
 ### Applications (`lisp/apps/`)
 - **init-applications.el** - UUID, Rime input
 - **init-minuet.el** - Inline AI completion via minuet
-- **init-agent-cli.el** - qodercli / cursor-agent / claude-code / codex side panel in vterm
+- **init-agent-cli.el** - qodercli / cursor-agent / claude-code / codex / agy side panel in vterm
 - **init-ai.el** - gptel
 - **init-elfeed.el** - RSS reader
 - **init-org.el** - Org-mode
@@ -701,7 +646,7 @@ The configuration is organized into **6 categories** and **27 modules**:
 
 ### AI Assistance
 - **minuet** - Inline ghost-text completion (OpenAI-FIM compatible)
-- **Agent CLI** - qodercli / cursor-agent / claude-code / codex side panel
+- **Agent CLI** - qodercli / cursor-agent / claude-code / codex / agy side panel
 - **gptel** - LLM chat in Emacs
 
 ## Important Keybindings
@@ -725,13 +670,15 @@ The configuration is organized into **6 categories** and **27 modules**:
     - `a` - Resize visible Agent pane to its preset
     - `t` - Resize Treemacs to its preset
     - The menu stays visible; exit with `q` or `C-g`
-- `C-c c` - **Agent CLI** (qodercli / cursor-agent / claude-code / codex in vterm)
+- `C-c c` - **Agent CLI** (qodercli / cursor-agent / claude-code / codex / agy in vterm)
   - `C-c c c` - Focus or start the saved default backend
+  - `C-c c C` - Continue latest conversation (`C-u` picks saved `agy` conversation)
   - `C-c c n` - New session (`C-u` replace, `C-u C-u` pick workdir)
-  - `C-c c l` / `C-c c m` - List sessions by `aiTitle` / rename
+  - `C-c c l` / `C-c c m` - List sessions by title / rename
   - `C-c c a` - Switch default backend (remembered across restarts)
-  - `C-c c !` - Claude skip-permissions
-  - `C-c c s` / `r` / `e` / `v` / `f` — send buffer, region, explain, review, fix
+  - `C-c c !` - Launch default backend with skip-permissions flag
+  - `C-c c s` / `r` / `e` / `v` / `f` — send buffer, `@path:L1-L2` region, explain, review, fix
+  - `C-c c d` / `D` — diff current file / diff whole repo
   - `C-c c z` / `q` / `Q` — fullscreen / quit one / quit all
 - `C-c j` - **Jump/Goto**
   - `C-c j c` - Jump to char (avy)
@@ -752,7 +699,6 @@ The configuration is organized into **6 categories** and **27 modules**:
 - `C-c n` - **Denote notes**
 - `C-c g` - **Git commands** (`C-c g o` lists TODOs)
 - `C-c h` - **Helpful at point**
-- `C-c w` - **Perspective workspaces** (when Perspective is enabled)
 
 ### Essential Bindings
 - `C-x g` - Magit status
@@ -765,26 +711,26 @@ The configuration is organized into **6 categories** and **27 modules**:
 
 ## Maintenance & Debugging
 
-### Update Packages
-1. Delete `~/.emacs.d/elpaca/`
-2. Restart Emacs (packages reinstall automatically)
+### Update Packages & Lockfile
+1. Run `M-x elpaca-update-all` (or manage selectively via `M-x elpaca-manager`)
+2. Refresh pinned versions: `make lock`
+3. Verify startup and byte-compilation: `make check`
 
 ### Debugging
-- Run: `emacs --debug-init`
-- Or: `DEBUG=1 emacs`
-- Check `*Messages*` buffer
+- Run: `make check` (batch startup + invariants + byte-compile)
+- Or: `emacs --debug-init` / `DEBUG=1 emacs`
+- Check `*ltl-doctor*` (`M-x ltl/doctor`) and `*Messages*`
 - Run `M-x benchmark-init/show-durations-tabulated` for load times
 
 ### First Launch
-- Initial startup is slow (installing packages)
+- Initial startup installs locked package revisions from `elpaca-lock.el`
 - Tree-sitter grammars are not compiled automatically; run `M-x ltl/setup-install-grammars`
 - Restart if you encounter errors
 
 ## Further Reading
 
 ### Configuration Guides
-- [Elpaca Quick Reference](ELPACA_GUIDE.md) - Package manager commands and usage
-- [Font Installation Guide](FONT_INSTALLATION.md) - Automatic and manual font installation
+- [QUICK_REFERENCE.md](QUICK_REFERENCE.md) - Day-to-day keybindings and command cheat sheet
 
 ### External Documentation
 - [Emacs Manual](https://www.gnu.org/software/emacs/manual/html_node/emacs/)

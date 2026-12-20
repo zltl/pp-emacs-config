@@ -18,7 +18,8 @@
   (setq dashboard-banner-logo-title (concat  "Yo! master " sys/user))
   ;; Reuse built-in project.el for project discovery to stay consistent
   ;; with the rest of the configuration.
-  (setq dashboard-projects-backend 'project-el)
+  (setq dashboard-projects-backend 'project-el
+        dashboard-icon-type 'nerd-icons)
   ;; A short list is enough to resume work. Agenda items would load Org
   ;; during startup; open a .org file or `M-x org-agenda' instead.
   (setq dashboard-items '((recents   . 8)

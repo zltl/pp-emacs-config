@@ -2,11 +2,13 @@
 
 ## 常用命令速查
 
-### 配置诊断
+### 配置诊断与检查
 ```
-M-x ltl/doctor                    运行完整健康检查
-M-x describe-variable ltl/       查看所有 ltl 变量
-M-x customize-group ltl           打开自定义界面
+M-x ltl/doctor                    打开 *ltl-doctor* 健康报告（g 刷新，q 关闭）
+make check                        批处理校验启动、不变量与全模块字节编译
+make lock                         刷新 elpaca-lock.el 锁文件
+make doctor                       终端输出 ltl/doctor 报告
+M-x customize-group ltl           打开自定义界面（自动写入 custom.el）
 M-x ltl/apply-custom-settings     应用自定义设置
 ```
 
@@ -15,8 +17,7 @@ M-x ltl/apply-custom-settings     应用自定义设置
 C-c f  文件          C-c t  工具/开关      C-c c  Agent
 C-c j  跳转          C-c p  Smartparens    C-c m  多光标
 C-c l  Eglot/LSP     C-c a  gptel          C-c n  Denote
-C-c g  Git           C-c h  Helpful        C-c w  工作区（Perspective）
-C-c o  Combobulate
+C-c g  Git           C-c h  Helpful        C-c o  Combobulate
 ```
 在任一前缀后按 `C-h` 查看完整按键。
 
@@ -64,11 +65,13 @@ C-x s       保存所有          save-some-buffers
 C-x k       关闭缓冲区        kill-buffer
 ```
 
-### 搜索（Vertico/Consult）
+### 搜索与批量重构（Vertico/Consult/Embark/wgrep）
 ```
 C-s         当前缓冲区搜索     consult-line
 C-r         向后搜索          isearch-backward
-M-s r       项目 Grep 搜索     consult-ripgrep
+M-s r       项目 Ripgrep 搜索  consult-ripgrep
+  -> C-. E  导出到 grep buffer embark-export
+  -> C-c C-p 进入可编辑模式     wgrep-change-to-wgrep-mode（改完 C-c C-c 自动保存）
 M-s l       当前缓冲区搜索     consult-line
 M-g g       跳转到行          consult-goto-line
 M-g o       大纲搜索          consult-outline
@@ -97,17 +100,19 @@ M-e         关掉补全          minuet-dismiss-suggestion
 C-c t m     自动补全开关       minuet-auto-suggestion-mode
 C-c t a     打开默认后端      ltl/agent
 C-c c c     打开默认后端      ltl/agent（记住 C-c c a 的选择）
+C-c c C     续聊上次对话      ltl/agent-continue（C-u 在 agy 下选历史会话）
 C-c c n     新会话            ltl/agent-new（C-u 替换，C-u C-u 选目录）
-C-c c l     按任务摘要切换     ltl/agent-select（读 CLI 的 aiTitle）
+C-c c l     按任务摘要切换     ltl/agent-select（同步 CLI / OSC 标题）
 C-c c m     手写任务摘要       ltl/agent-rename
-C-c c a     切换并记住后端     ltl/agent-switch
+C-c c a     切换并记住后端     ltl/agent-switch（含 agy / claude-code / codex 等）
 C-c c i     已安装的 CLI      ltl/agent-status
-C-c c !     Claude 跳过权限    ltl/agent-claude-dangerous
+C-c c !     跳过权限启动       ltl/agent-dangerous（按当前后端传对应参数）
 C-c c w     下次会话目录       ltl/agent-set-directory
 C-c c s     @ 当前文件         ltl/agent-send-buffer
-C-c c r     发送选区          ltl/agent-send-region
+C-c c r     @ 路径:行号范围    ltl/agent-send-region（非文件才退回临时文件）
 C-c c e/v/f 解释 / 审查 / 修错
 C-c c t / R 生成测试 / 重构
+C-c c d / D 单文件 / 全仓库 Diff 验收
 C-c c z     全屏切换          ltl/agent-fullscreen
 C-c c q / Q 退出当前 / 全部
 C-c c V     安装 Vterm        ltl/vterm-setup
@@ -170,20 +175,11 @@ ltl/enable-tree-sitter        t
 ltl/enable-dashboard          t
 ```
 
-### 编程设置
+### 编辑设置
 ```elisp
 ltl/indent-level              4
-ltl/web-indent-level          2
 ltl/use-tabs                  nil
 ltl/show-trailing-whitespace  t
-```
-
-### Eglot/LSP 设置
-```elisp
-ltl/lsp-language-servers      '((go . "gopls")
-                                (c . "clangd")
-                                (python . "pyright")
-                                (rust . "rust-analyzer"))
 ```
 
 ### 性能设置
@@ -209,7 +205,7 @@ M-x customize-group RET ltl RET
 ;; ~/.emacs.d/custom.el
 (setq ltl/default-font "JetBrains Mono")
 (setq ltl/font-size 120)
-(setq ltl/theme 'doom-one)
+(setq ltl/theme 'modus-vivendi)
 ```
 
 ### 方法 3: 临时测试
@@ -272,12 +268,8 @@ M-x ltl/apply-custom-settings
 
 | 文档 | 用途 |
 |------|------|
-| [README.md](README.md) | 主文档 |
-| [CHECKLIST.md](CHECKLIST.md) | 设置清单 |
-| [QUICK_REFERENCE.md](QUICK_REFERENCE.md) | 快速参考 |
-| [TESTING.md](TESTING.md) | 测试指南 |
-| [ELPACA_GUIDE.md](ELPACA_GUIDE.md) | 包管理 |
-| [FONT_INSTALLATION.md](FONT_INSTALLATION.md) | 字体安装 |
+| [README.md](README.md) | 主文档（安装、架构、维护） |
+| [QUICK_REFERENCE.md](QUICK_REFERENCE.md) | 日常快捷键与命令速查 |
 
 ---
 

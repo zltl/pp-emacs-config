@@ -1,6 +1,7 @@
 /auto-save-list
 /cache
 /elpa*
+!/elpaca-lock.el
 /.lsp*
 /custom.el
 *~

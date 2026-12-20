@@ -42,7 +42,7 @@ Searches upward from current directory for .clang-format file."
         (goto-char (point-min))
         (when (re-search-forward "^BasedOnStyle:\\s-*\\(.+\\)" nil t)
           (setq base-style (string-trim (match-string 1)))
-          (when-let ((defaults (cdr (assoc base-style ltl/clang-format-base-styles))))
+          (when-let* ((defaults (cdr (assoc base-style ltl/clang-format-base-styles))))
             (setq result (copy-sequence defaults))))
         ;; Override with explicit values so the local file wins over the
         ;; base style, matching clang-format's own precedence rules.
@@ -61,12 +61,12 @@ Searches upward from current directory for .clang-format file."
   "Apply .clang-format settings to cc-mode indentation."
   ;; Mirroring .clang-format inside Emacs means TAB/RET indentation matches
   ;; formatter output, reducing surprise diffs after save/format.
-  (when-let ((settings (ltl/clang-format-parse-file)))
-    (when-let ((indent-width (plist-get settings :indent-width)))
+  (when-let* ((settings (ltl/clang-format-parse-file)))
+    (when-let* ((indent-width (plist-get settings :indent-width)))
       (setq-local c-basic-offset indent-width))
-    (when-let ((use-tab (plist-get settings :use-tab)))
+    (when-let* ((use-tab (plist-get settings :use-tab)))
       (setq-local indent-tabs-mode use-tab))
-    (when-let ((tab-width (plist-get settings :tab-width)))
+    (when-let* ((tab-width (plist-get settings :tab-width)))
       (setq-local tab-width tab-width))))
 
 ;; Built-in `cc-mode' remains the base for C/C++; the hooks here align
@@ -80,9 +80,15 @@ Searches upward from current directory for .clang-format file."
   ;; C/C++ modes for immediate block-aware indentation on RET.
   :hook ((c-mode c++-mode c-ts-mode c++-ts-mode) . (lambda () (electric-indent-local-mode 1))))
 
-;; Treat .h as C++ headers by default; in mixed C/C++ codebases this tends
-;; to produce better highlighting and language-server behavior.
-(add-to-list 'auto-mode-alist '("\\.h\\'" . c++-ts-mode))
+;; Treat .h as C++ headers by default; use `c++-ts-mode' only when the
+;; tree-sitter grammar is actually installed so opening headers never errors.
+(add-to-list 'auto-mode-alist
+             (cons "\\.h\\'"
+                   (if (and ltl/enable-tree-sitter
+                            (fboundp 'treesit-language-available-p)
+                            (treesit-language-available-p 'cpp))
+                       'c++-ts-mode
+                     'c++-mode)))
 
 ;; `protobuf-mode' gives syntax highlighting/editing support for .proto files.
 ;; MELPA clones all of protocolbuffers/protobuf for one .el file; the

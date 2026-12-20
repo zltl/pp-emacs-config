@@ -250,7 +250,11 @@ argument update `treemacs-width' first."
 ;; I also relabel all my keymaps of the form ltl/blah-map to
 ;; blah. Neither :prefix-docstring nor :menu-item in bind-key seem to
 ;; do the trick.
+;; Built-in as of Emacs 30; install via Elpaca only on Emacs 29.
+(when (< emacs-major-version 30)
+  (elpaca which-key))
 (use-package which-key
+  :ensure nil
   :hook (on-first-input . which-key-mode)
   :diminish
   :custom
@@ -258,7 +262,7 @@ argument update `treemacs-width' first."
   (which-key-idle-delay most-positive-fixnum)
   (which-key-idle-secondary-delay 1e-9)
   :config
-  (push `((nil . ,(rx bos "ltl/" (group (1+ any)) "-map" eos)) .
+  (push `((nil . ,(rx bos "ltl/" (group (1+ not-newline)) "-map" eos)) .
           (nil . ,(rx (backref 1))))
         which-key-replacement-alist))
 
@@ -289,7 +293,6 @@ argument update `treemacs-width' first."
     "C-c g" "git"
     "C-c h" "help"
     "C-c o" "combobulate"
-    "C-c w" "workspaces"
     "C-c 2" "set-mark")
   (which-key-add-keymap-based-replacements ltl/window-resize-map
     "h" "narrower"
