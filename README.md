@@ -612,7 +612,7 @@ The configuration is organized into **6 categories** and **27 modules**:
 │   │   └── init-programming-misc.el      # Other languages
 │   │
 │   └── apps/
-│       ├── init-applications.el # Dictionary, UUID, Rime
+│       ├── init-applications.el # UUID, Rime
 │       ├── init-minuet.el       # Inline AI completion
 │       ├── init-agent-cli.el    # Agent side panel (vterm)
 │       ├── init-ai.el           # gptel
@@ -662,7 +662,7 @@ The configuration is organized into **6 categories** and **27 modules**:
 - **init-programming-misc.el** - Other languages and config files
 
 ### Applications (`lisp/apps/`)
-- **init-applications.el** - Dictionary, UUID, Rime input
+- **init-applications.el** - UUID, Rime input
 - **init-minuet.el** - Inline AI completion via minuet
 - **init-agent-cli.el** - qodercli / cursor-agent / claude-code / codex side panel in vterm
 - **init-ai.el** - gptel

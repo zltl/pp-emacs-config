@@ -66,15 +66,6 @@ M-x ltl/doctor
 
 ### 5. 应用程序功能测试
 
-#### Dictionary（字典）
-```elisp
-M-# ; 或 M-x dictionary-lookup-definition
-; 输入一个英文单词
-```
-
-**预期结果：**
-- 显示单词定义（如果有网络连接）
-
 #### UUID Generation（UUID 生成）
 ```elisp
 M-x uuidgen-4
@@ -314,7 +305,7 @@ M-x ltl/setup-install-grammars
 - [ ] `ltl/doctor` 运行正常，显示健康报告
 - [ ] 所有模块正确加载（使用 `featurep` 测试）
 - [ ] 错误处理机制工作正常
-- [ ] 应用程序功能（dictionary, uuidgen, rime）可用
+- [ ] 应用程序功能（uuidgen, rime）可用
 - [ ] Elpaca 包管理器正常工作
 - [ ] 编程功能（LSP, tree-sitter）正常
 - [ ] Git 集成（Magit）正常

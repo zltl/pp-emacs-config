@@ -7,23 +7,6 @@
 ;;; Code:
 
 ;;;
-;;; Dictionary
-;;;
-
-;; Dictionary lookup using dict protocol
-;; The M-# keybinding is dubious because it's not reserved, but it's
-;; good enough for Mickey Petersen.
-;; `dictionary' is handy for reading/writing without leaving the editor.
-(use-package dictionary
-  :bind
-  ("M-#" . dictionary-lookup-definition)
-  :if (memq window-system '(mac ns x))
-  :custom
-  ;; Until I find a working dictd for MacOS on Nix, we'll sigh heavily
-  ;; and use dict.org.
-  (dictionary-server "dict.org"))
-
-;;;
 ;;; UUID Generation
 ;;;
 
